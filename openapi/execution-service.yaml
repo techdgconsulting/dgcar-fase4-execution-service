@@ -1,0 +1,370 @@
+openapi: 3.0.3
+info:
+  title: Execution Service — API local
+  version: 0.1.0
+  description: |
+    Entrada experimental habilitada somente para desenvolvimento local.
+    Consulta exige perfil ATENDENTE, MECANICO ou GESTOR; registro exige MECANICO ou GESTOR.
+servers:
+  - url: http://127.0.0.1:8081
+paths:
+  /v1/execucoes/fila:
+    get:
+      summary: Lista execuções aceitas ou pausadas
+      description: ATENDENTE, MECANICO ou GESTOR. Inclui somente aceites publicados, com status ACEITA ou PAUSADA e instante válido. Ordena pelo instante do aceite em milissegundos e pelo UUID em caso de empate; sem prioridade ou snapshot. PAUSADA não está liberada para conclusão.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: apos, in: query, required: false, description: UUID de execução existente com instante de aceite válido., schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Até 100 execuções e indicação de mais registros.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [execucoes, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  execucoes:
+                    type: array
+                    items:
+                      type: object
+                      required: [operacaoId, osId, status, mecanicoNome, aceitoEm]
+                      properties:
+                        operacaoId: {type: string, format: uuid}
+                        osId: {type: string, format: uuid}
+                        status: {type: string, enum: [ACEITA, PAUSADA]}
+                        mecanicoNome: {type: string, nullable: true}
+                        aceitoEm: {type: string, format: date-time, description: Instante de aceite com precisão de milissegundos.}
+        '400': {description: Cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Persistência indisponível.}
+  /v1/ordens/{osId}/execucoes:
+    get:
+      summary: Lista execuções de uma OS por identificador
+      description: ATENDENTE, MECANICO ou GESTOR. Retorna até 100 registros por ordem de UUID; para continuar, envie o último operacaoId em apos. As páginas não formam um snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: apos, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Execuções da OS, em ordem de UUID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [execucoes, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  execucoes:
+                    type: array
+                    items:
+                      type: object
+                      required: [operacaoId, status, mecanicoNome]
+                      properties:
+                        operacaoId: {type: string, format: uuid}
+                        status: {type: string}
+                        mecanicoNome: {type: string, nullable: true}
+        '400': {description: UUID ou cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Persistência indisponível.}
+  /interno/v1/ordens/{osId}/responsavel:
+    get:
+      summary: Consulta interna do nome na execução aceita mais recente da ordem
+      description: Retorna nome nulo quando não houver execução ou atribuição. Requer credencial de serviço exclusiva; não fornece dados do operador.
+      security:
+        - serviceToken: []
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Nome da execução mais recente ou null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nome]
+                properties:
+                  nome: {type: string, nullable: true}
+        '400': {description: Identificador inválido.}
+        '401': {description: Credencial de serviço ausente ou inválida.}
+        '404': {description: Rota não habilitada.}
+        '503': {description: Persistência indisponível.}
+  /v1/execucoes/{operacaoId}/responsavel:
+    get:
+      summary: Consulta o nome informado do responsável pela execução
+      description: ATENDENTE, MECANICO ou GESTOR. operadorId identifica quem realizou a última atribuição, não necessariamente o profissional nomeado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: operacaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Nome e operador da atribuição, nulos quando ainda não houver responsável.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nome, operadorId]
+                properties:
+                  nome: {type: string, nullable: true}
+                  operadorId: {type: string, format: uuid, nullable: true}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Execução inexistente.}
+        '503': {description: Persistência indisponível.}
+    put:
+      summary: Atribui ou atualiza o nome do responsável
+      description: MECANICO ou GESTOR; exige execução aceita ou pausada. O nome é informado pelo operador e não é validado contra um cadastro de profissionais.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: operacaoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nome]
+              properties:
+                nome: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '201': {description: Atribuição registrada.}
+        '200': {description: Repetição idêntica.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Execução inexistente.}
+        '409': {description: Chave conflitante, execução finalizada ou limite de histórico atingido.}
+        '413': {description: Corpo excede o limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Persistência indisponível.}
+  /v1/execucoes/{operacaoId}/conclusao:
+    post:
+      summary: Registra a conclusão do reparo
+      description: Restrito a MECANICO e GESTOR; o evento não comprova baixa de estoque.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: operacaoId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [observacao, pecasUtilizadas]
+              properties:
+                observacao: {type: string, minLength: 1, maxLength: 2000}
+                pecasUtilizadas:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [pecaId, quantidade]
+                    properties:
+                      pecaId: {type: integer, format: int64, minimum: 1}
+                      quantidade: {type: integer, format: int32, minimum: 1}
+      responses:
+        '201': {description: Conclusão registrada e publicação pendente.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Execução inexistente.}
+        '409': {description: Conclusão conflitante ou aceite ainda não publicado.}
+        '413': {description: Corpo excede o limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco temporariamente indisponível.}
+  /v1/ordens/{osId}/diagnosticos:
+    get:
+      operationId: listarDiagnosticosPendentes
+      summary: Lista até 100 solicitações pendentes da OS
+      description: Ordena por UUID da operação. Quando haMais for verdadeiro, use o último operacaoId em apos; páginas não formam snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: apos
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Pendências locais e indicação de mais resultados.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pendentes, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  pendentes:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [operacaoId, sagaId]
+                      properties:
+                        operacaoId: {type: string, format: uuid}
+                        sagaId: {type: string, format: uuid}
+        '400': {description: UUID inválido.}
+        '401': {description: Token ausente, inválido ou expirado.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco temporariamente indisponível.}
+  /v1/ordens/{osId}/diagnosticos/concluidos:
+    get:
+      summary: Lista diagnósticos concluídos de uma OS
+      description: ATENDENTE, MECANICO ou GESTOR. Paginação por UUID de operação, até 100 por página, sem snapshot; lista vazia não comprova existência da OS.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: apos, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Operações concluídas e indicador de continuação.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [diagnosticos, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  diagnosticos:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Resultado'
+        '400': {description: Identificador ou cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+  /v1/diagnosticos/{operacaoId}/resultado:
+    get:
+      summary: Consulta o resultado concluído do diagnóstico
+      description: ATENDENTE, MECANICO ou GESTOR consultam dados mantidos no Execution. Um diagnóstico pendente ou inexistente retorna 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: operacaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Resultado e itens registrados no diagnóstico.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operacaoId, diagnosticoId, osId, observacao, itens]
+                properties:
+                  operacaoId: {type: string, format: uuid}
+                  diagnosticoId: {type: string, format: uuid}
+                  osId: {type: string, format: uuid}
+                  observacao: {type: string}
+                  itens:
+                    type: array
+                    items:
+                      type: object
+                      required: [tipo, referenciaId, quantidade]
+                      properties:
+                        tipo: {type: string, enum: [PECA, SERVICO]}
+                        referenciaId: {type: integer, format: int64}
+                        quantidade: {type: integer, format: int32}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Diagnóstico pendente ou inexistente.}
+        '503': {description: Banco indisponível.}
+    post:
+      operationId: registrarResultadoDiagnostico
+      summary: Conclui uma solicitação de diagnóstico pendente
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: operacaoId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID estável para a operação; o diagnóstico tem identificador derivado da operação e desta chave.
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [observacao]
+              properties:
+                observacao: {type: string, minLength: 1, maxLength: 2000}
+                itens:
+                  type: array
+                  description: Pode ser omitido ou vazio somente quando a solicitação da OS permite diagnóstico sem novos itens.
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [tipo, referenciaId, quantidade]
+                    properties:
+                      tipo: {type: string, enum: [PECA, SERVICO]}
+                      referenciaId: {type: integer, format: int64, minimum: 1}
+                      quantidade: {type: integer, format: int32, minimum: 1}
+      responses:
+        '201':
+          description: Resultado registrado e evento pendente de publicação.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Resultado'}
+        '200':
+          description: Repetição idempotente com os mesmos dados.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Resultado'}
+        '400': {description: Identificador ou corpo inválido.}
+        '401': {description: Token ausente, inválido ou expirado.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Solicitação não encontrada.}
+        '409': {description: Resultado já concluído com dados diferentes.}
+        '413': {description: Corpo excede 65536 bytes.}
+        '415': {description: Tipo de conteúdo diferente de application/json.}
+        '503': {description: Banco temporariamente indisponível.}
+components:
+  securitySchemes:
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Resultado:
+      type: object
+      required: [operacaoId, diagnosticoId]
+      properties:
+        operacaoId: {type: string, format: uuid}
+        diagnosticoId: {type: string, format: uuid}
