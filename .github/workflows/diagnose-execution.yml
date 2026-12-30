@@ -60,8 +60,9 @@ jobs:
           import re, sys
           for raw in sys.stdin:
               line = raw.rstrip()
-              if re.match(r"^\s*at\s+[\w.$]+\(", line):
-                  print(line)
+              frame = re.search(r"\bat\s+([\w.$]+)\(([^)]*)\)", line)
+              if frame:
+                  print("FRAME", frame.group(1), frame.group(2))
                   continue
               match = re.search(r"([\w.$]*(?:Exception|Error))(?::|$)", line)
               if match:
