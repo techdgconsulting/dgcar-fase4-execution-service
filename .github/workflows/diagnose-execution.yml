@@ -1,0 +1,60 @@
+name: Diagnose Execution Kubernetes state
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    if: github.ref_name == 'fase4/desenvolvimento'
+    runs-on:
+      - self-hosted
+      - dgcar-fase4
+      - homolog
+    environment: homolog
+    timeout-minutes: 10
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '857145323352' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm runner identity and connect to EKS
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "dgcar-fase4-homolog-eks"
+          kubectl get namespace oficina
+      - name: Read Deployment and pod status without printing environment values
+        run: |
+          set -euo pipefail
+          kubectl get deployment execution -n oficina -o json | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          s = d.get("status", {})
+          print("DEPLOYMENT", d["metadata"]["name"], "generation", d["metadata"].get("generation"), "observed", s.get("observedGeneration"), "replicas", s.get("replicas"), "updated", s.get("updatedReplicas"), "ready", s.get("readyReplicas"), "available", s.get("availableReplicas"), "unavailable", s.get("unavailableReplicas"))
+          for c in s.get("conditions", []): print("DEPLOYMENT_CONDITION", c.get("type"), c.get("status"), c.get("reason"), c.get("message", "")[:500])
+          '
+          kubectl get pods -n oficina -l app.kubernetes.io/name=execution -o json | python3 -c '
+          import json, sys
+          obj = json.load(sys.stdin)
+          for p in obj.get("items", []):
+              m, s = p["metadata"], p.get("status", {})
+              print("POD", m["name"], "phase", s.get("phase"), "deleting", m.get("deletionTimestamp"), "node", p.get("spec", {}).get("nodeName"), "reason", s.get("reason"), "message", (s.get("message") or "")[:500])
+              for c in s.get("containerStatuses", []):
+                  state = c.get("state", {})
+                  last = c.get("lastState", {})
+                  print("CONTAINER", c.get("name"), "ready", c.get("ready"), "restarts", c.get("restartCount"), "waiting", state.get("waiting"), "terminated", state.get("terminated"), "last", last)
+          '
+      - name: Read recent Execution-related Kubernetes events
+        run: |
+          set -euo pipefail
+          kubectl get events -n oficina --sort-by=.lastTimestamp -o json | python3 -c '
+          import json, sys
+          events = json.load(sys.stdin).get("items", [])
+          events = [e for e in events if (e.get("regarding", e.get("involvedObject", {})).get("name", "").startswith("execution"))]
+          for e in events[-80:]:
+              obj = e.get("regarding", e.get("involvedObject", {}))
+              print("EVENT", e.get("type"), e.get("reason"), obj.get("kind"), obj.get("name"), "count", e.get("count", e.get("series", {}).get("count")), "message", (e.get("note", e.get("message", "")) or "")[:700])
+          '
