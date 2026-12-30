@@ -20,6 +20,10 @@ jobs:
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '857145323352' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.32.2
       - name: Confirm runner identity and connect to EKS
         run: |
           set -euo pipefail
