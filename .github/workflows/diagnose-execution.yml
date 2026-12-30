@@ -51,6 +51,35 @@ jobs:
                   last = c.get("lastState", {})
                   print("CONTAINER", c.get("name"), "ready", c.get("ready"), "restarts", c.get("restartCount"), "waiting", state.get("waiting"), "terminated", state.get("terminated"), "last", last)
           '
+      - name: Validate runtime configuration shape without revealing values
+        run: |
+          set -euo pipefail
+          kubectl get configmap execution-runtime -n oficina -o json | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin).get("data", {})
+          for key in ("issuer", "audience", "key-id"):
+              value = data.get(key)
+              print("CONFIGMAP_KEY", key, "present", bool(value), "length", len(value or ""))
+          '
+          kubectl get secret dgcar-jwt-publica -n oficina -o json | python3 -c '
+          import base64, json, sys
+          data = json.load(sys.stdin).get("data", {})
+          encoded = data.get("public.pem")
+          pem = base64.b64decode(encoded) if encoded else b""
+          print("PUBLIC_KEY", "present", bool(pem), "bytes", len(pem), "begin_marker", pem.lstrip().startswith(b"-----BEGIN PUBLIC KEY-----"), "end_marker", pem.rstrip().endswith(b"-----END PUBLIC KEY-----"))
+          '
+          if kubectl get secret dgcar-jwt-publica -n oficina -o jsonpath='{.data.public\.pem}' | base64 -d | openssl pkey -pubin -noout >/dev/null 2>&1; then
+            echo PUBLIC_KEY_PARSE=valid
+          else
+            echo PUBLIC_KEY_PARSE=invalid
+          fi
+          kubectl get replicasets -n oficina -l app.kubernetes.io/name=execution -o json | python3 -c '
+          import json, sys
+          for r in json.load(sys.stdin).get("items", []):
+              s = r.get("spec", {}); status = r.get("status", {})
+              images = [c.get("image") for c in s.get("template", {}).get("spec", {}).get("containers", [])]
+              print("REPLICASET", r["metadata"]["name"], "desired", s.get("replicas"), "current", status.get("replicas"), "ready", status.get("readyReplicas"), "images", images)
+          '
       - name: Read sanitized Java startup stack frames
         run: |
           set -euo pipefail
