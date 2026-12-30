@@ -89,6 +89,12 @@ jobs:
                   uri = None; host = port_ok = credentials = valid = False
               print(name, "present", bool(raw), "scheme_valid", bool(uri and uri.scheme in schemes), "host_present", host, "credentials_present", credentials, "port_valid", port_ok, "valid", valid)
           '
+          kubectl get secret os-execution -n oficina -o json | python3 -c '
+          import base64, json, re, sys
+          data = json.load(sys.stdin).get("data", {})
+          raw = base64.b64decode(data["token"]).decode() if "token" in data else ""
+          print("INTERNAL_TOKEN", "present", bool(raw), "length", len(raw), "format_valid", bool(re.fullmatch(r"[A-Za-z0-9_-]{32,256}", raw)))
+          '
           kubectl get replicasets -n oficina -l app.kubernetes.io/name=execution -o json | python3 -c '
           import json, sys
           for r in json.load(sys.stdin).get("items", []):
