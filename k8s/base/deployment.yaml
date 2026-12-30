@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: execution
+  labels: {app.kubernetes.io/name: execution}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: execution}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: execution}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: execution
+          image: dgcar/execution:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8081}
+            - {name: health, containerPort: 8082}
+          env:
+            - {name: EXECUTION_HEALTH_ENABLED, value: "true"}
+            - {name: EXECUTION_HTTP_LOCAL, value: "true"}
+            - {name: EXECUTION_HTTP_BIND, value: "0.0.0.0"}
+            - {name: EXECUTION_CONCLUSAO_V2_LOCAL, value: "true"}
+            - {name: EXECUTION_PUBLIC_KEY_FILE, value: /var/run/dgcar/public.pem}
+            - {name: EXECUTION_TOKEN_ISSUER, value: identity-local}
+            - {name: EXECUTION_TOKEN_AUDIENCE, value: dgcar-local}
+            - {name: EXECUTION_TOKEN_KEY_ID, value: teste}
+            - {name: EXECUTION_MONGO_DATABASE, value: execution}
+            - name: EXECUTION_MONGO_URI
+              valueFrom: {secretKeyRef: {name: execution-conexoes, key: mongo-uri}}
+            - name: EXECUTION_RABBIT_URI
+              valueFrom: {secretKeyRef: {name: execution-conexoes, key: rabbit-uri}}
+          startupProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 5
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: jwt-publica, mountPath: /var/run/dgcar, readOnly: true}
+      volumes:
+        - name: jwt-publica
+          secret: {secretName: jwt-publica}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: execution
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: execution}
+  ports:
+    - {name: http, port: 8081, targetPort: http}
