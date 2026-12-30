@@ -73,6 +73,22 @@ jobs:
           else
             echo PUBLIC_KEY_PARSE=invalid
           fi
+          kubectl get secret execution-conexoes -n oficina -o json | python3 -c '
+          import base64, json, sys
+          from urllib.parse import urlsplit
+          data = json.load(sys.stdin).get("data", {})
+          for name, key, schemes in (("MONGO_URI", "mongo-uri", ("mongodb", "mongodb+srv")), ("RABBIT_URI", "rabbit-uri", ("amqp", "amqps"))):
+              raw = base64.b64decode(data[key]).decode() if key in data else ""
+              try:
+                  uri = urlsplit(raw)
+                  host = bool(uri.hostname)
+                  port_ok = uri.port is None or 1 <= uri.port <= 65535
+                  credentials = bool(uri.username) and bool(uri.password)
+                  valid = uri.scheme in schemes and host and port_ok and credentials
+              except Exception:
+                  uri = None; host = port_ok = credentials = valid = False
+              print(name, "present", bool(raw), "scheme_valid", bool(uri and uri.scheme in schemes), "host_present", host, "credentials_present", credentials, "port_valid", port_ok, "valid", valid)
+          '
           kubectl get replicasets -n oficina -l app.kubernetes.io/name=execution -o json | python3 -c '
           import json, sys
           for r in json.load(sys.stdin).get("items", []):
