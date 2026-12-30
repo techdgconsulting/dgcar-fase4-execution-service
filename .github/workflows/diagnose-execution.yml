@@ -51,6 +51,23 @@ jobs:
                   last = c.get("lastState", {})
                   print("CONTAINER", c.get("name"), "ready", c.get("ready"), "restarts", c.get("restartCount"), "waiting", state.get("waiting"), "terminated", state.get("terminated"), "last", last)
           '
+      - name: Read sanitized Java startup stack frames
+        run: |
+          set -euo pipefail
+          for pod in $(kubectl get pods -n oficina -l app.kubernetes.io/name=execution -o jsonpath='{.items[*].metadata.name}'); do
+            echo "STARTUP_STACK_FRAMES $pod"
+            (kubectl logs -n oficina "$pod" -c execution --previous --tail=200 2>/dev/null || true) | python3 -c '
+          import re, sys
+          for raw in sys.stdin:
+              line = raw.rstrip()
+              if re.match(r"^\s*at\s+[\w.$]+\(", line):
+                  print(line)
+                  continue
+              match = re.search(r"([\w.$]*(?:Exception|Error))(?::|$)", line)
+              if match:
+                  print(match.group(1))
+          '
+          done
       - name: Read recent Execution-related Kubernetes events
         run: |
           set -euo pipefail
