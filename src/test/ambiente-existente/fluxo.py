@@ -145,13 +145,13 @@ try:
     print('BDD:cobranca',flush=True)
     operator=token('ATENDENTE')
     if cenario=='recusa':
-        op=str(uuid.uuid4()); path='/v1/ordens/'+osid+'/pagamentos'; body={'resultadoSimulado':'rejected'}
+        op=str(uuid.uuid4()); path='/v1/ordens/'+osid+'/pagamentos'; body={'resultadoSimulado':'rejected','metodoPagamento':'PIX'}
         status,_=v.post('http://127.0.0.1:18080',path,body,operator,op)
         if status!=202:raise RuntimeError('Tentativa recusada retornou '+str(status))
         wait(lambda:sql('os',f"SELECT 1 FROM os_tentativas_pagamento WHERE operacao_id='{op}' AND status='RECUSADO'"),'Recusa não retornou à Saga')
         if sql('os',f"SELECT status FROM os_ordens WHERE id='{osid}'")!='AGUARDANDO_PAGAMENTO':raise RuntimeError('OS não permaneceu aguardando pagamento')
         print('FALHAS:pagamento-recusado',flush=True)
-    post(18080,'/v1/ordens/'+osid+'/pagamentos',{'resultadoSimulado':'approved'},operator,202)
+    post(18080,'/v1/ordens/'+osid+'/pagamentos',{'resultadoSimulado':'approved','metodoPagamento':'PIX'},operator,202)
     wait(lambda:sql('os',f"SELECT 1 FROM os_ordens WHERE id='{osid}' AND status='AGUARDANDO_RETIRADA'"),'Pagamento não retornou ao OS')
     print('BDD:pagamento',flush=True)
     if cenario=='entrega':
