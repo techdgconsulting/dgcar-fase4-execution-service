@@ -1,0 +1,66 @@
+name: Validate integrated DGCar flow on AWS
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment for the synthetic end-to-end test
+        required: true
+        type: choice
+        options: [homolog]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dgcar-integrated-aws-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  integrated-flow:
+    if: inputs.environment == 'homolog'
+    runs-on: [self-hosted, dgcar-fase4, homolog]
+    environment: homolog
+    timeout-minutes: 30
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_DEFAULT_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      KUBECONFIG: ${{ runner.temp }}/dgcar-homolog-kubeconfig
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.32.2
+      - name: Connect to homolog EKS and verify AWS account
+        run: |
+          set -euo pipefail
+          test "$(aws sts get-caller-identity --query Account --output text)" = "857145323352"
+          aws eks update-kubeconfig --region "$AWS_REGION" --name dgcar-fase4-homolog-eks --kubeconfig "$KUBECONFIG"
+          kubectl --kubeconfig "$KUBECONFIG" get namespace oficina >/dev/null
+      - name: Prepare temporary signing key and database client
+        env:
+          DGCAR_TEST_PRIVATE_KEY: ${{ runner.temp }}/dgcar-integration-identity-private.pem
+        run: |
+          set -euo pipefail
+          umask 077
+          kubectl --kubeconfig "$KUBECONFIG" get secret identity-chave-privada -n oficina -o jsonpath='{.data.private\.pem}' | base64 --decode > "$DGCAR_TEST_PRIVATE_KEY"
+          test -s "$DGCAR_TEST_PRIVATE_KEY"
+          openssl pkey -in "$DGCAR_TEST_PRIVATE_KEY" -check -noout >/dev/null 2>&1
+          docker pull postgres:16-alpine
+      - name: Run synthetic integrated Saga flow through delivery
+        env:
+          DGCAR_KUBECONFIG: ${{ runner.temp }}/dgcar-homolog-kubeconfig
+          DGCAR_CONTEXT: arn:aws:eks:us-east-1:857145323352:cluster/dgcar-fase4-homolog-eks
+          DGCAR_NAMESPACE: oficina
+          DGCAR_TEST_PRIVATE_KEY: ${{ runner.temp }}/dgcar-integration-identity-private.pem
+          DGCAR_DATABASE_MODE: aws
+          DGCAR_CENARIO: entrega
+        run: mvn -B -ntp -Dtest=FluxoAmbienteExistenteBddTest -Ddgcar.bdd.ambiente=true -Ddgcar.bdd.python=python3 test
+      - name: Remove temporary credentials and kubeconfig
+        if: always()
+        run: rm -f "$KUBECONFIG" "$RUNNER_TEMP/dgcar-integration-identity-private.pem"

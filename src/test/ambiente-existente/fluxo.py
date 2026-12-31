@@ -1,4 +1,4 @@
-import json, os, pathlib, random, subprocess, tempfile, time, urllib.request, urllib.error, uuid
+import base64, json, os, pathlib, random, subprocess, tempfile, time, urllib.parse, urllib.request, urllib.error, uuid
 
 root=pathlib.Path(__file__).resolve().parent
 class Ambiente:
@@ -22,6 +22,20 @@ def token(perfil, cliente=None):
     if cliente: args.append(str(cliente))
     return subprocess.run(args,check=True,capture_output=True,text=True).stdout
 def sql(db,query):
+    if os.environ.get('DGCAR_DATABASE_MODE')=='aws':
+        secrets={'catalog-http':'catalog-conexoes','billing':'billing-conexoes','os':'os-conexoes'}
+        if db not in secrets:raise ValueError('SQL service has no AWS connection mapping')
+        encoded=json.loads(v.run('-n',v.NS,'get','secret',secrets[db],'-o','json'))['data']
+        connection={name:base64.b64decode(value).decode() for name,value in encoded.items()}
+        jdbc=connection['jdbc-url']
+        if not jdbc.startswith('jdbc:postgresql://'):raise ValueError('Invalid PostgreSQL JDBC URL')
+        parsed=urllib.parse.urlparse(jdbc.removeprefix('jdbc:'))
+        if not parsed.hostname or not parsed.path.strip('/') or parsed.username or parsed.password:raise ValueError('Incomplete or unexpected PostgreSQL JDBC URL')
+        query_params=urllib.parse.parse_qs(parsed.query)
+        env=os.environ.copy()
+        env.update({'PGHOST':parsed.hostname,'PGPORT':str(parsed.port or 5432),'PGDATABASE':parsed.path.strip('/'),'PGUSER':connection['db-user'],'PGPASSWORD':connection['db-password'],'PGSSLMODE':query_params.get('sslmode',['require'])[0]})
+        result=subprocess.run(['docker','run','--rm','--network','host','--env','PGHOST','--env','PGPORT','--env','PGDATABASE','--env','PGUSER','--env','PGPASSWORD','--env','PGSSLMODE','postgres:16-alpine','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-c',query],text=True,capture_output=True,check=True,timeout=45,env=env)
+        return result.stdout.strip()
     return v.run('-n',v.NS,'exec','deployment/'+db+'-db-persistente','--','psql','-U','dgcar','-d','dgcar','-At','-v','ON_ERROR_STOP=1','-c',query).strip()
 def wait(fn, message, seconds=100):
     deadline=time.monotonic()+seconds
