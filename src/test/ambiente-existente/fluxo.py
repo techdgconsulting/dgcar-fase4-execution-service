@@ -68,7 +68,7 @@ try:
     time.sleep(4)
     estoque_inicial=1 if cenario=='faltapecas-cancelamento' else 10
     sql('catalog-http',f"INSERT INTO catalog_itens(tipo,referencia_id,versao) VALUES ('PECA',{ref},1),('SERVICO',{ref},1); INSERT INTO catalog_item_versoes(tipo,referencia_id,versao,descricao,preco_unitario,ativo) VALUES ('PECA',{ref},1,'Peca teste',20.30,true),('SERVICO',{ref},1,'Servico teste',70.00,true); INSERT INTO catalog_pecas(id,quantidade_estoque) VALUES ({ref},{estoque_inicial})")
-    cliente=post(18083,'/v1/clientes',{'documento':cpf,'nome':'Cliente fase 4','email':'fase4@example.com'},operator,201)['id']
+    cliente=post(18083,'/v1/clientes',{'documento':cpf,'nome':'Cliente fase 4','email':'fase4-'+uuid.uuid4().hex+'@example.com'},operator,201)['id']
     veiculo=post(18083,'/v1/veiculos',{'clienteId':cliente,'placa':'FAS'+str(random.randrange(1000,10000)),'marca':'Teste','modelo':'Teste','ano':2020},operator,201)['id']
     client_token=token('CLIENTE',cliente)
     print('BDD:ambiente',flush=True)

@@ -46,23 +46,32 @@ jobs:
         run: |
           set -euo pipefail
           kubeconfig="$RUNNER_TEMP/dgcar-homolog-kubeconfig"
-          key_path="$RUNNER_TEMP/dgcar-integration-identity-private.pem"
+          key_pem="$RUNNER_TEMP/dgcar-integration-identity-private.pem"
+          key_der="$RUNNER_TEMP/dgcar-integration-identity-private.der"
           umask 077
-          kubectl --kubeconfig "$kubeconfig" get secret identity-chave-privada -n oficina -o jsonpath='{.data.private\.pem}' | base64 --decode > "$key_path"
-          test -s "$key_path"
-          openssl pkey -in "$key_path" -check -noout >/dev/null 2>&1
+          kubectl --kubeconfig "$kubeconfig" get secret identity-chave-privada -n oficina -o jsonpath='{.data.private\.pem}' | base64 --decode > "$key_pem"
+          test -s "$key_pem"
+          openssl pkey -in "$key_pem" -check -noout >/dev/null 2>&1
+          openssl pkcs8 -topk8 -nocrypt -in "$key_pem" -outform DER -out "$key_der"
+          rm -f "$key_pem"
           docker pull postgres:16-alpine
       - name: Run synthetic integrated Saga flow through delivery
         env:
           DGCAR_DATABASE_MODE: aws
           DGCAR_CENARIO: entrega
+          DGCAR_JWT_ISSUER: ${{ vars.DGCAR_JWT_ISSUER }}
+          DGCAR_JWT_AUDIENCE: ${{ vars.DGCAR_JWT_AUDIENCE }}
+          DGCAR_JWT_KEY_ID: ${{ vars.DGCAR_JWT_KEY_ID }}
         run: |
           set -euo pipefail
+          : "${DGCAR_JWT_ISSUER:?DGCAR_JWT_ISSUER is required}"
+          : "${DGCAR_JWT_AUDIENCE:?DGCAR_JWT_AUDIENCE is required}"
+          : "${DGCAR_JWT_KEY_ID:?DGCAR_JWT_KEY_ID is required}"
           export DGCAR_KUBECONFIG="$RUNNER_TEMP/dgcar-homolog-kubeconfig"
           export DGCAR_CONTEXT=arn:aws:eks:us-east-1:857145323352:cluster/dgcar-fase4-homolog-eks
           export DGCAR_NAMESPACE=oficina
-          export DGCAR_TEST_PRIVATE_KEY="$RUNNER_TEMP/dgcar-integration-identity-private.pem"
+          export DGCAR_TEST_PRIVATE_KEY="$RUNNER_TEMP/dgcar-integration-identity-private.der"
           mvn -B -ntp -Dtest=FluxoAmbienteExistenteBddTest -Ddgcar.bdd.ambiente=true -Ddgcar.bdd.python=python3 test
       - name: Remove temporary credentials and kubeconfig
         if: always()
-        run: rm -f "$RUNNER_TEMP/dgcar-homolog-kubeconfig" "$RUNNER_TEMP/dgcar-integration-identity-private.pem"
+        run: rm -f "$RUNNER_TEMP/dgcar-homolog-kubeconfig" "$RUNNER_TEMP/dgcar-integration-identity-private.pem" "$RUNNER_TEMP/dgcar-integration-identity-private.der"
