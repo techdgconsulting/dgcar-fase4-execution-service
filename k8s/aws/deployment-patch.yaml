@@ -1,0 +1,52 @@
+﻿apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: execution
+spec:
+  template:
+    spec:
+      containers:
+      - name: execution
+        env:
+        - name: EXECUTION_HTTP_LOCAL
+          value: 'true'
+        - name: EXECUTION_HTTP_BIND
+          value: 0.0.0.0
+        - name: EXECUTION_HTTP_PORT
+          value: '8081'
+        - name: EXECUTION_PUBLIC_KEY_FILE
+          value: /var/run/dgcar/public.pem
+        - name: EXECUTION_TOKEN_ISSUER
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: execution-runtime
+              key: issuer
+        - name: EXECUTION_TOKEN_AUDIENCE
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: execution-runtime
+              key: audience
+        - name: EXECUTION_TOKEN_KEY_ID
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: execution-runtime
+              key: key-id
+        - name: EXECUTION_OS_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: os-execution
+              key: token
+        volumeMounts:
+        - name: jwt-publica
+          mountPath: /var/run/dgcar
+          readOnly: true
+      volumes:
+      - name: jwt-publica
+        secret:
+          secretName: dgcar-jwt-publica
+          items:
+          - key: public.pem
+            path: public.pem

@@ -51,6 +51,75 @@ jobs:
                   last = c.get("lastState", {})
                   print("CONTAINER", c.get("name"), "ready", c.get("ready"), "restarts", c.get("restartCount"), "waiting", state.get("waiting"), "terminated", state.get("terminated"), "last", last)
           '
+      - name: Validate runtime configuration shape without revealing values
+        run: |
+          set -euo pipefail
+          kubectl get configmap execution-runtime -n oficina -o json | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin).get("data", {})
+          for key in ("issuer", "audience", "key-id"):
+              value = data.get(key)
+              print("CONFIGMAP_KEY", key, "present", bool(value), "length", len(value or ""))
+          '
+          kubectl get secret dgcar-jwt-publica -n oficina -o json | python3 -c '
+          import base64, json, sys
+          data = json.load(sys.stdin).get("data", {})
+          encoded = data.get("public.pem")
+          pem = base64.b64decode(encoded) if encoded else b""
+          print("PUBLIC_KEY", "present", bool(pem), "bytes", len(pem), "begin_marker", pem.lstrip().startswith(b"-----BEGIN PUBLIC KEY-----"), "end_marker", pem.rstrip().endswith(b"-----END PUBLIC KEY-----"))
+          '
+          if kubectl get secret dgcar-jwt-publica -n oficina -o jsonpath='{.data.public\.pem}' | base64 -d | openssl pkey -pubin -noout >/dev/null 2>&1; then
+            echo PUBLIC_KEY_PARSE=valid
+          else
+            echo PUBLIC_KEY_PARSE=invalid
+          fi
+          kubectl get secret execution-conexoes -n oficina -o json | python3 -c '
+          import base64, json, sys
+          from urllib.parse import urlsplit
+          data = json.load(sys.stdin).get("data", {})
+          for name, key, schemes in (("MONGO_URI", "mongo-uri", ("mongodb", "mongodb+srv")), ("RABBIT_URI", "rabbit-uri", ("amqp", "amqps"))):
+              raw = base64.b64decode(data[key]).decode() if key in data else ""
+              try:
+                  uri = urlsplit(raw)
+                  host = bool(uri.hostname)
+                  port_ok = uri.port is None or 1 <= uri.port <= 65535
+                  credentials = bool(uri.username) and bool(uri.password)
+                  valid = uri.scheme in schemes and host and port_ok and credentials
+              except Exception:
+                  uri = None; host = port_ok = credentials = valid = False
+              print(name, "present", bool(raw), "scheme_valid", bool(uri and uri.scheme in schemes), "host_present", host, "credentials_present", credentials, "port_valid", port_ok, "valid", valid)
+          '
+          kubectl get secret os-execution -n oficina -o json | python3 -c '
+          import base64, json, re, sys
+          data = json.load(sys.stdin).get("data", {})
+          raw = base64.b64decode(data["token"]).decode() if "token" in data else ""
+          print("INTERNAL_TOKEN", "present", bool(raw), "length", len(raw), "format_valid", bool(re.fullmatch(r"[A-Za-z0-9_-]{32,256}", raw)))
+          '
+          kubectl get replicasets -n oficina -l app.kubernetes.io/name=execution -o json | python3 -c '
+          import json, sys
+          for r in json.load(sys.stdin).get("items", []):
+              s = r.get("spec", {}); status = r.get("status", {})
+              images = [c.get("image") for c in s.get("template", {}).get("spec", {}).get("containers", [])]
+              print("REPLICASET", r["metadata"]["name"], "desired", s.get("replicas"), "current", status.get("replicas"), "ready", status.get("readyReplicas"), "images", images)
+          '
+      - name: Read sanitized Java startup stack frames
+        run: |
+          set -euo pipefail
+          for pod in $(kubectl get pods -n oficina -l app.kubernetes.io/name=execution -o jsonpath='{.items[*].metadata.name}'); do
+            echo "STARTUP_STACK_FRAMES $pod"
+            (kubectl logs -n oficina "$pod" -c execution --previous --tail=200 2>/dev/null || true) | python3 -c '
+          import re, sys
+          for raw in sys.stdin:
+              line = raw.rstrip()
+              frame = re.search(r"\bat\s+([\w.$]+)\(([^)]*)\)", line)
+              if frame:
+                  print("FRAME", frame.group(1), frame.group(2))
+                  continue
+              match = re.search(r"([\w.$]*(?:Exception|Error))(?::|$)", line)
+              if match:
+                  print(match.group(1))
+          '
+          done
       - name: Read recent Execution-related Kubernetes events
         run: |
           set -euo pipefail

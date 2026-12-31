@@ -144,7 +144,7 @@ paths:
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil não autorizado.}
         '404': {description: Execução inexistente.}
-        '409': {description: Chave conflitante, execução finalizada ou limite de histórico atingido.}
+        '409': {description: "Chave conflitante, execução finalizada ou limite de histórico atingido."}
         '413': {description: Corpo excede o limite.}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Persistência indisponível.}
@@ -230,7 +230,7 @@ paths:
                         operacaoId: {type: string, format: uuid}
                         sagaId: {type: string, format: uuid}
         '400': {description: UUID inválido.}
-        '401': {description: Token ausente, inválido ou expirado.}
+        '401': {description: "Token ausente, inválido ou expirado."}
         '403': {description: Perfil sem permissão.}
         '503': {description: Banco temporariamente indisponível.}
   /v1/ordens/{osId}/diagnosticos/concluidos:
@@ -344,7 +344,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Resultado'}
         '400': {description: Identificador ou corpo inválido.}
-        '401': {description: Token ausente, inválido ou expirado.}
+        '401': {description: "Token ausente, inválido ou expirado."}
         '403': {description: Perfil sem permissão.}
         '404': {description: Solicitação não encontrada.}
         '409': {description: Resultado já concluído com dados diferentes.}
