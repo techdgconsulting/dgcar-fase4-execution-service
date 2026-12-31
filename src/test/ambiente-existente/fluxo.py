@@ -86,7 +86,6 @@ try:
     abertura=post(18080,'/v1/ordens',{'clienteId':cliente,'veiculoId':veiculo},operator,201)
     osid=abertura['osId']; saga=abertura['sagaId']; print('BDD:aberta',flush=True)
     patch(18080,'/v1/ordens/'+osid+'/iniciar-diagnostico',mechanic,202)
-    print('BDD:diagnostico-solicitado',flush=True)
     ultima_resposta={}
     def pending():
         code,body=get(18081,'/v1/ordens/'+osid+'/diagnosticos',mechanic)
