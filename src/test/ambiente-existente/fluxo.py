@@ -53,6 +53,12 @@ def post(port,path,data,t,expected):
     code,body=v.post('http://127.0.0.1:'+str(port),path,data,t,str(uuid.uuid4()))
     if code!=expected:raise RuntimeError(path+' retornou '+str(code)+' (esperado '+str(expected)+')')
     return json.loads(body) if body else {}
+def patch(port,path,t,expected):
+    req=urllib.request.Request('http://127.0.0.1:'+str(port)+path,data=b'',headers={'Authorization':'Bearer '+t,'Idempotency-Key':str(uuid.uuid4())},method='PATCH')
+    try:
+        with urllib.request.urlopen(req,timeout=8) as response:code=response.status
+    except urllib.error.HTTPError as error:code=error.code
+    if code!=expected:raise RuntimeError(path+' retornou '+str(code)+' (esperado '+str(expected)+')')
 operator=token('ATENDENTE'); mechanic=token('MECANICO')
 digits=[random.randrange(10) for _ in range(9)]
 for size in (9,10):
@@ -79,6 +85,8 @@ try:
     print('BDD:ambiente',flush=True)
     abertura=post(18080,'/v1/ordens',{'clienteId':cliente,'veiculoId':veiculo},operator,201)
     osid=abertura['osId']; saga=abertura['sagaId']; print('BDD:aberta',flush=True)
+    patch(18080,'/v1/ordens/'+osid+'/iniciar-diagnostico',mechanic,202)
+    print('BDD:diagnostico-solicitado',flush=True)
     ultima_resposta={}
     def pending():
         code,body=get(18081,'/v1/ordens/'+osid+'/diagnosticos',mechanic)
