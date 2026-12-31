@@ -63,9 +63,14 @@ cenario=os.environ.get('DGCAR_CENARIO','principal')
 if cenario not in ('principal','faltapecas-cancelamento','recusa','entrega'):raise ValueError('Cenário inválido')
 forwards=[]
 try:
+    aws_services={'os-api':'os','catalog-http':'catalog'} if os.environ.get('DGCAR_DATABASE_MODE')=='aws' else {}
     for service,local,remote in [('customer',18083,8083),('os-api',18080,8080),('execution',18081,8081),('billing',18084,8084),('catalog-http',18086,8086)]:
-        forwards.append(subprocess.Popen([*v.K,'-n',v.NS,'port-forward','service/'+service,f'{local}:{remote}'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+        target=aws_services.get(service,service)
+        process=subprocess.Popen([*v.K,'-n',v.NS,'port-forward','service/'+target,f'{local}:{remote}'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        forwards.append((service,process))
     time.sleep(4)
+    for service,process in forwards:
+        if process.poll() is not None:raise RuntimeError('kubectl port-forward failed for service '+service)
     estoque_inicial=1 if cenario=='faltapecas-cancelamento' else 10
     sql('catalog-http',f"INSERT INTO catalog_itens(tipo,referencia_id,versao) VALUES ('PECA',{ref},1),('SERVICO',{ref},1); INSERT INTO catalog_item_versoes(tipo,referencia_id,versao,descricao,preco_unitario,ativo) VALUES ('PECA',{ref},1,'Peca teste',20.30,true),('SERVICO',{ref},1,'Servico teste',70.00,true); INSERT INTO catalog_pecas(id,quantidade_estoque) VALUES ({ref},{estoque_inicial})")
     cliente=post(18083,'/v1/clientes',{'documento':cpf,'nome':'Cliente fase 4','email':'fase4-'+uuid.uuid4().hex+'@example.com'},operator,201)['id']
@@ -144,5 +149,5 @@ try:
         if sql('os',f"SELECT count(*) FROM os_outbox WHERE saga_id='{saga}' AND tipo='SolicitarNotificacao' AND payload->>'assunto'='Atualização da OS: ENTREGUE'")!='1':raise RuntimeError('Solicitação de notificação de entrega ausente')
         print('FASE6:entrega-idempotente',flush=True)
 finally:
-    for process in forwards:process.terminate()
+    for _,process in forwards:process.terminate()
     temporary.cleanup()
