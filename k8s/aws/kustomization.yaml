@@ -3,5 +3,6 @@ kind: Kustomization
 namespace: oficina
 resources:
 - ../base
+- ingress.yaml
 patches:
 - path: deployment-patch.yaml
