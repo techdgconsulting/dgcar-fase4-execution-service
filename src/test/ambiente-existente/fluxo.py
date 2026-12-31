@@ -79,10 +79,21 @@ try:
     print('BDD:ambiente',flush=True)
     abertura=post(18080,'/v1/ordens',{'clienteId':cliente,'veiculoId':veiculo},operator,201)
     osid=abertura['osId']; saga=abertura['sagaId']; print('BDD:aberta',flush=True)
+    ultima_resposta={}
     def pending():
         code,body=get(18081,'/v1/ordens/'+osid+'/diagnosticos',mechanic)
+        ultima_resposta['http']=str(code)
+        ultima_resposta['pendentes']=str(len(body.get('pendentes',[]))) if code==200 and isinstance(body,dict) else 'n/a'
+        ultima_resposta['chaves']=','.join(sorted(body.keys())) if code==200 and isinstance(body,dict) else 'n/a'
         return body['pendentes'][0]['operacaoId'] if code==200 and body['pendentes'] else None
-    diagnostico=wait(pending,'Diagnóstico não recebido')
+    try:
+        diagnostico=wait(pending,'Diagnóstico não recebido')
+    except RuntimeError:
+        print('DIAG:execution='+','.join(f'{key}={value}' for key,value in sorted(ultima_resposta.items())),flush=True)
+        print('DIAG:os_status='+sql('os',f"SELECT status FROM os_ordens WHERE id='{osid}'"),flush=True)
+        print('DIAG:saga='+sql('os',f"SELECT coalesce(etapa,'') || ':' || coalesce(solicitacao_execucao::text,'') FROM os_sagas WHERE id='{saga}'"),flush=True)
+        print('DIAG:outbox_types='+sql('os',f"SELECT coalesce(string_agg(tipo, ',' ORDER BY tipo),'') FROM os_outbox WHERE saga_id='{saga}'"),flush=True)
+        raise
     post(18081,'/v1/diagnosticos/'+diagnostico+'/resultado',{'observacao':'Trocar peça','itens':[{'tipo':'PECA','referenciaId':ref,'quantidade':2},{'tipo':'SERVICO','referenciaId':ref,'quantidade':1}]},mechanic,201)
     orcamento=wait(lambda:sql('billing',f"SELECT id FROM billing_orcamentos WHERE os_id='{osid}'"),'Orçamento não gerado')
     wait(lambda:sql('os',f"SELECT 1 FROM os_sagas WHERE id='{saga}' AND etapa='APROVACAO'"),'Saga não aguardou aprovação')
